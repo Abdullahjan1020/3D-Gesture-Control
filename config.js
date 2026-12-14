@@ -40,4 +40,23 @@ export const CONFIG = {
     gridSubColor: 0xc9c1b3,
     showGridDefault: true,
   },
+  handTracking: {
+    enabledByDefault: true,
+    maxNumHands: 1,
+    runningMode: "VIDEO",
+    delegate: "CPU",
+    minHandDetectionConfidence: 0.6,
+    minHandPresenceConfidence: 0.6,
+    minTrackingConfidence: 0.6,
+    wasmBaseUrl: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm",
+    modelAssetPath:
+      "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+    video: {
+      width: 640,
+      height: 480,
+      facingMode: "user",
+    },
+    mirror: true,
+    inferenceIntervalMs: 33,
+  },
 };

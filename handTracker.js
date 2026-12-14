@@ -1,0 +1,257 @@
+import { CONFIG } from "./config.js";
+
+export function createHandTrackerState() {
+  return {
+    isReady: false,
+    isRunning: false,
+    stream: null,
+    videoElement: null,
+    worker: null,
+    latestResult: null,
+    frameCallbackId: null,
+    animationFrameId: null,
+    framePending: false,
+    lastFrameTimestamp: -Infinity,
+    inferenceIntervalMs: 0,
+    generation: 0,
+    errorMessage: "",
+    onResults: null,
+    onError: null,
+  };
+}
+
+async function startWebcamStream(videoElement, videoConfig) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error("Webcam access is not available in this browser.");
+  }
+
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: {
+      width: { ideal: videoConfig.width },
+      height: { ideal: videoConfig.height },
+      facingMode: videoConfig.facingMode,
+    },
+    audio: false,
+  });
+
+  try {
+    videoElement.srcObject = stream;
+    await new Promise((resolve, reject) => {
+      if (videoElement.readyState >= HTMLMediaElement.HAVE_METADATA) {
+        resolve();
+        return;
+      }
+
+      const handleLoaded = () => {
+        videoElement.removeEventListener("error", handleError);
+        resolve();
+      };
+      const handleError = () => {
+        videoElement.removeEventListener("loadedmetadata", handleLoaded);
+        reject(new Error("The webcam video could not be loaded."));
+      };
+
+      videoElement.addEventListener("loadedmetadata", handleLoaded, { once: true });
+      videoElement.addEventListener("error", handleError, { once: true });
+    });
+    await videoElement.play();
+    return stream;
+  } catch (error) {
+    stream.getTracks().forEach((track) => track.stop());
+    videoElement.srcObject = null;
+    throw error;
+  }
+}
+
+function createTrackingWorker(trackingConfig, trackerState) {
+  const worker = new Worker(new URL("./handTrackingWorker.js", import.meta.url), {
+    type: "module",
+  });
+
+  const ready = new Promise((resolve, reject) => {
+    let isReady = false;
+    const handleMessage = (event) => {
+      if (event.data.type === "ready") {
+        isReady = true;
+        resolve();
+      } else if (event.data.type === "error") {
+        const error = new Error(event.data.message);
+        if (!isReady) {
+          reject(error);
+        } else {
+          trackerState.framePending = false;
+          trackerState.errorMessage = error.message;
+          trackerState.onError?.(error);
+          stopHandTracker(trackerState);
+        }
+      } else if (event.data.type === "result") {
+        trackerState.framePending = false;
+        trackerState.latestResult = event.data;
+        trackerState.onResults?.(event.data);
+      }
+    };
+    worker.addEventListener("message", handleMessage);
+    worker.addEventListener(
+      "error",
+      (event) => {
+        const error = new Error(event.message || "Hand tracking worker failed.");
+        if (!isReady) {
+          reject(error);
+        } else {
+          trackerState.errorMessage = error.message;
+          trackerState.onError?.(error);
+          stopHandTracker(trackerState);
+        }
+      },
+      { once: true }
+    );
+  });
+
+  worker.postMessage({ type: "initialize", config: trackingConfig });
+  return { worker, ready };
+}
+
+function scheduleVideoFrame(trackerState, generation) {
+  if (!trackerState.isRunning || trackerState.generation !== generation) {
+    return;
+  }
+
+  const video = trackerState.videoElement;
+  const handleFrame = (now, metadata = {}) => {
+    if (!trackerState.isRunning || trackerState.generation !== generation) {
+      return;
+    }
+
+    if (
+      !trackerState.framePending &&
+      now - trackerState.lastFrameTimestamp >= trackerState.inferenceIntervalMs &&
+      video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+    ) {
+      trackerState.framePending = true;
+      trackerState.lastFrameTimestamp = now;
+      createImageBitmap(video)
+        .then((bitmap) => {
+          if (!trackerState.isRunning || trackerState.generation !== generation) {
+            bitmap.close();
+            trackerState.framePending = false;
+            trackerState.lastFrameTimestamp = -Infinity;
+            return;
+          }
+
+          const timestamp = Number.isFinite(metadata.mediaTime)
+            ? metadata.mediaTime * 1000
+            : now;
+          trackerState.worker.postMessage(
+            { type: "detect", bitmap, timestamp },
+            [bitmap]
+          );
+        })
+        .catch((error) => {
+          trackerState.framePending = false;
+          trackerState.errorMessage = error.message;
+          trackerState.onError?.(error);
+          stopHandTracker(trackerState);
+        });
+    }
+
+    requestNextVideoFrame(trackerState, generation);
+  };
+
+  requestVideoFrame(trackerState, generation, handleFrame);
+}
+
+function requestNextVideoFrame(trackerState, generation) {
+  if (!trackerState.isRunning || trackerState.generation !== generation) {
+    return;
+  }
+  scheduleVideoFrame(trackerState, generation);
+}
+
+function requestVideoFrame(trackerState, generation, callback) {
+  const video = trackerState.videoElement;
+  if (typeof video.requestVideoFrameCallback === "function") {
+    trackerState.frameCallbackId = video.requestVideoFrameCallback(callback);
+  } else {
+    trackerState.animationFrameId = requestAnimationFrame((timestamp) => callback(timestamp));
+  }
+}
+
+export async function initHandTracker(
+  trackerState,
+  videoElement,
+  callbacks = {},
+  trackingConfig = CONFIG.handTracking
+) {
+  trackerState.videoElement = videoElement;
+  trackerState.onResults = callbacks.onResults || null;
+  trackerState.onError = callbacks.onError || null;
+  trackerState.errorMessage = "";
+  const generation = ++trackerState.generation;
+
+  try {
+    const stream = await startWebcamStream(videoElement, trackingConfig.video);
+    if (trackerState.generation !== generation) {
+      stream.getTracks().forEach((track) => track.stop());
+      if (videoElement.srcObject === stream) {
+        videoElement.srcObject = null;
+      }
+      return { ok: false, error: "Hand tracking was stopped." };
+    }
+    trackerState.stream = stream;
+
+    trackerState.inferenceIntervalMs = trackingConfig.inferenceIntervalMs || 0;
+    const { worker, ready } = createTrackingWorker(trackingConfig, trackerState);
+    trackerState.worker = worker;
+    await ready;
+    if (trackerState.generation !== generation) {
+      stopHandTracker(trackerState);
+      return { ok: false, error: "Hand tracking was stopped." };
+    }
+
+    trackerState.isReady = true;
+    trackerState.isRunning = true;
+    scheduleVideoFrame(trackerState, generation);
+    return { ok: true };
+  } catch (error) {
+    if (trackerState.generation === generation) {
+      stopHandTracker(trackerState);
+      trackerState.errorMessage = error.message || "Unable to start hand tracking.";
+    }
+    return {
+      ok: false,
+      error: trackerState.errorMessage || error.message,
+      errorName: error.name || "",
+    };
+  }
+}
+
+export function stopHandTracker(trackerState) {
+  trackerState.generation += 1;
+  trackerState.isRunning = false;
+  trackerState.isReady = false;
+  trackerState.framePending = false;
+  trackerState.lastFrameTimestamp = -Infinity;
+
+  if (trackerState.frameCallbackId !== null && trackerState.videoElement) {
+    trackerState.videoElement.cancelVideoFrameCallback?.(trackerState.frameCallbackId);
+    trackerState.frameCallbackId = null;
+  }
+  if (trackerState.animationFrameId !== null) {
+    cancelAnimationFrame(trackerState.animationFrameId);
+    trackerState.animationFrameId = null;
+  }
+  if (trackerState.worker) {
+    trackerState.worker.terminate();
+    trackerState.worker = null;
+  }
+  if (trackerState.stream) {
+    trackerState.stream.getTracks().forEach((track) => track.stop());
+    trackerState.stream = null;
+  }
+  if (trackerState.videoElement) {
+    trackerState.videoElement.pause();
+    trackerState.videoElement.srcObject = null;
+  }
+
+  trackerState.latestResult = null;
+}

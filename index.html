@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3D Terminal Viewer — Phase 1</title>
+  <title>3D Terminal Viewer — Phase 2</title>
   <link rel="stylesheet" href="style.css" />
   <script type="importmap">
     {
@@ -26,8 +26,21 @@
     <aside class="control-pane" aria-label="Controls">
       <header class="pane-header">
         <h1>Terminal View</h1>
-        <p class="subtitle">Phase 1 · Foundation</p>
+        <p class="subtitle">Phase 2 · Hand Tracking</p>
       </header>
+
+      <section class="tracking-panel" aria-label="Hand tracking preview">
+        <div id="camera-preview" class="camera-preview">
+          <video id="webcam-video" playsinline muted aria-label="Webcam preview"></video>
+          <canvas id="hand-overlay-canvas" aria-hidden="true"></canvas>
+        </div>
+        <p id="tracking-status" class="tracking-status" role="status" aria-live="polite">
+          Camera is off — Mouse/Keyboard Active
+        </p>
+        <button id="toggle-tracking-btn" type="button" class="btn btn-secondary">
+          Start Hand Tracking
+        </button>
+      </section>
 
       <div class="control-group">
         <button id="reset-view-btn" type="button" class="btn">Reset View (R)</button>

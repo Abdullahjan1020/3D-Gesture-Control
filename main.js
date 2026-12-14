@@ -2,11 +2,28 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CONFIG } from './config.js';
+import {
+  createHandTrackerState,
+  initHandTracker,
+  stopHandTracker,
+} from './handTracker.js';
 
 const hostEl = document.getElementById('canvas-host');
 const statusEl = document.getElementById('status-text');
 const resetBtn = document.getElementById('reset-view-btn');
 const toggleGridBtn = document.getElementById('toggle-grid-btn');
+const videoEl = document.getElementById('webcam-video');
+const cameraPreviewEl = document.getElementById('camera-preview');
+const handOverlayCanvas = document.getElementById('hand-overlay-canvas');
+const trackingStatusEl = document.getElementById('tracking-status');
+const toggleTrackingBtn = document.getElementById('toggle-tracking-btn');
+const handTrackerState = createHandTrackerState();
+const handOverlayContext = handOverlayCanvas.getContext('2d');
+let isTrackingStartup = false;
+
+videoEl.addEventListener('loadedmetadata', () => {
+  cameraPreviewEl.style.aspectRatio = `${videoEl.videoWidth} / ${videoEl.videoHeight}`;
+});
 
 // 1. Scene, camera, and renderer setup
 const scene = new THREE.Scene();
@@ -178,8 +195,148 @@ function setStatus(msg) {
   statusEl.textContent = msg;
 }
 
+const handConnections = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16],
+  [13, 17], [17, 18], [18, 19], [19, 20],
+  [0, 17],
+];
+
+function clearHandOverlay() {
+  handOverlayContext.clearRect(
+    0,
+    0,
+    handOverlayCanvas.width,
+    handOverlayCanvas.height
+  );
+}
+
+function drawHandLandmarks(result) {
+  const landmarks = result.landmarks[0];
+  if (!landmarks || !videoEl.videoWidth || !videoEl.videoHeight) {
+    clearHandOverlay();
+    return false;
+  }
+
+  if (
+    handOverlayCanvas.width !== videoEl.videoWidth ||
+    handOverlayCanvas.height !== videoEl.videoHeight
+  ) {
+    handOverlayCanvas.width = videoEl.videoWidth;
+    handOverlayCanvas.height = videoEl.videoHeight;
+  }
+
+  clearHandOverlay();
+  handOverlayContext.lineWidth = Math.max(2, videoEl.videoWidth / 240);
+  handOverlayContext.lineCap = 'round';
+  handOverlayContext.lineJoin = 'round';
+  handOverlayContext.strokeStyle = '#9e472a';
+  handOverlayContext.fillStyle = '#faf8f5';
+
+  const pointFor = (landmark) => ({
+    x: (CONFIG.handTracking.mirror ? 1 - landmark.x : landmark.x) * handOverlayCanvas.width,
+    y: landmark.y * handOverlayCanvas.height,
+  });
+
+  handConnections.forEach(([startIndex, endIndex]) => {
+    const start = pointFor(landmarks[startIndex]);
+    const end = pointFor(landmarks[endIndex]);
+    handOverlayContext.beginPath();
+    handOverlayContext.moveTo(start.x, start.y);
+    handOverlayContext.lineTo(end.x, end.y);
+    handOverlayContext.stroke();
+  });
+
+  landmarks.forEach((landmark) => {
+    const point = pointFor(landmark);
+    handOverlayContext.beginPath();
+    handOverlayContext.arc(point.x, point.y, handOverlayCanvas.width / 100, 0, Math.PI * 2);
+    handOverlayContext.fill();
+    handOverlayContext.stroke();
+  });
+  return true;
+}
+
+function setTrackingStatus(message) {
+  trackingStatusEl.textContent = message;
+}
+
+function getCameraErrorMessage(errorName, message) {
+  if (errorName === 'NotAllowedError' || errorName === 'PermissionDeniedError') {
+    return 'Camera permission denied';
+  }
+  if (errorName === 'NotFoundError' || errorName === 'DevicesNotFoundError') {
+    return 'No webcam was found';
+  }
+  if (errorName === 'NotReadableError' || errorName === 'TrackStartError') {
+    return 'Webcam is busy or unavailable';
+  }
+  if (!window.isSecureContext) {
+    return 'Open this page on localhost or HTTPS to use the webcam';
+  }
+  return message || 'Hand tracking could not be initialized';
+}
+
+async function startHandTracking() {
+  if (isTrackingStartup || handTrackerState.isRunning) {
+    return;
+  }
+
+  isTrackingStartup = true;
+  toggleTrackingBtn.disabled = true;
+  toggleTrackingBtn.textContent = 'Starting...';
+  setTrackingStatus('Camera Starting');
+
+  const result = await initHandTracker(
+    handTrackerState,
+    videoEl,
+    {
+      onResults: (trackingResult) => {
+        const hasHand = drawHandLandmarks(trackingResult);
+        setTrackingStatus(hasHand ? 'Tracking Active' : 'No Hand Detected');
+      },
+      onError: (error) => {
+        clearHandOverlay();
+        toggleTrackingBtn.textContent = 'Retry Hand Tracking';
+        setTrackingStatus(
+          `Camera Unavailable — Mouse/Keyboard Active (${error.message})`
+        );
+      },
+    }
+  );
+
+  isTrackingStartup = false;
+  toggleTrackingBtn.disabled = false;
+  if (result.ok) {
+    toggleTrackingBtn.textContent = 'Stop Hand Tracking';
+    setTrackingStatus('Tracking Active — show one hand to the camera');
+  } else {
+    clearHandOverlay();
+    toggleTrackingBtn.textContent = 'Retry Hand Tracking';
+    const reason = getCameraErrorMessage(result.errorName, result.error);
+    setTrackingStatus(`Camera Unavailable — Mouse/Keyboard Active (${reason})`);
+  }
+}
+
+function stopHandTracking() {
+  stopHandTracker(handTrackerState);
+  clearHandOverlay();
+  toggleTrackingBtn.textContent = 'Start Hand Tracking';
+  setTrackingStatus('Camera is off — Mouse/Keyboard Active');
+}
+
 // 6. UI buttons & keyboard fallback
 resetBtn.addEventListener('click', resetCamera);
+
+toggleTrackingBtn.addEventListener('click', () => {
+  if (handTrackerState.isRunning) {
+    stopHandTracking();
+  } else {
+    startHandTracking();
+  }
+});
 
 toggleGridBtn.addEventListener('click', () => {
   gridHelper.visible = !gridHelper.visible;
@@ -226,3 +383,7 @@ function animate() {
 }
 
 animate();
+
+if (CONFIG.handTracking.enabledByDefault) {
+  startHandTracking();
+}
