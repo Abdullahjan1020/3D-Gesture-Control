@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Terminal Viewer — Phase 1</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <main class="viewer-pane" aria-label="3D Scene Viewport">
+      <div id="canvas-host" class="canvas-host"></div>
+      <div class="status-bar">
+        <span id="status-text">Ready — Drag to orbit, scroll to zoom, R to reset</span>
+      </div>
+    </main>
+
+    <aside class="control-pane" aria-label="Controls">
+      <header class="pane-header">
+        <h1>Terminal View</h1>
+        <p class="subtitle">Phase 1 · Foundation</p>
+      </header>
+
+      <div class="control-group">
+        <button id="reset-view-btn" type="button" class="btn">Reset View (R)</button>
+        <button id="toggle-grid-btn" type="button" class="btn btn-secondary">Toggle Grid</button>
+      </div>
+
+      <section class="notes-box">
+        <h2>Controls</h2>
+        <ul>
+          <li><strong>Left drag:</strong> Orbit</li>
+          <li><strong>Right drag:</strong> Pan</li>
+          <li><strong>Scroll / + / -:</strong> Zoom</li>
+          <li><strong>R:</strong> Reset camera</li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
