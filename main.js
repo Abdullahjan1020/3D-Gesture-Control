@@ -17,6 +17,7 @@ const cameraPreviewEl = document.getElementById('camera-preview');
 const handOverlayCanvas = document.getElementById('hand-overlay-canvas');
 const trackingStatusEl = document.getElementById('tracking-status');
 const toggleTrackingBtn = document.getElementById('toggle-tracking-btn');
+const stopCameraBtn = document.getElementById('stop-camera-btn');
 const handTrackerState = createHandTrackerState();
 const handOverlayContext = handOverlayCanvas.getContext('2d');
 let isTrackingStartup = false;
@@ -279,6 +280,10 @@ function getCameraErrorMessage(errorName, message) {
   return message || 'Hand tracking could not be initialized';
 }
 
+function reportTrackingError(error, phase) {
+  console.error(`[hand-tracking] ${phase} failed.`, error);
+}
+
 async function startHandTracking() {
   if (isTrackingStartup || handTrackerState.isRunning) {
     return;
@@ -298,10 +303,13 @@ async function startHandTracking() {
         setTrackingStatus(hasHand ? 'Tracking Active' : 'No Hand Detected');
       },
       onError: (error) => {
+        reportTrackingError(error, handTrackerState.errorPhase || 'detection');
         clearHandOverlay();
         toggleTrackingBtn.textContent = 'Retry Hand Tracking';
+        stopCameraBtn.hidden = !handTrackerState.stream;
         setTrackingStatus(
-          `Camera Unavailable — Mouse/Keyboard Active (${error.message})`
+          `Hand Tracking Unavailable — Mouse/Keyboard Active (${error.message}). ` +
+            'Camera preview remains active.'
         );
       },
     }
@@ -311,12 +319,26 @@ async function startHandTracking() {
   toggleTrackingBtn.disabled = false;
   if (result.ok) {
     toggleTrackingBtn.textContent = 'Stop Hand Tracking';
+    stopCameraBtn.hidden = true;
     setTrackingStatus('Tracking Active — show one hand to the camera');
   } else {
     clearHandOverlay();
     toggleTrackingBtn.textContent = 'Retry Hand Tracking';
-    const reason = getCameraErrorMessage(result.errorName, result.error);
-    setTrackingStatus(`Camera Unavailable — Mouse/Keyboard Active (${reason})`);
+    const error = new Error(result.error || 'Hand tracking could not be initialized.');
+    error.name = result.errorName || 'Error';
+    reportTrackingError(error, result.errorPhase || 'initialization');
+
+    if (result.errorPhase === 'camera') {
+      const reason = getCameraErrorMessage(result.errorName, result.error);
+      setTrackingStatus(`Camera Unavailable — Mouse/Keyboard Active (${reason})`);
+      stopCameraBtn.hidden = true;
+    } else {
+      setTrackingStatus(
+        `Hand Tracking Unavailable — Mouse/Keyboard Active (${result.error}). ` +
+          'Camera preview remains active.'
+      );
+      stopCameraBtn.hidden = !handTrackerState.stream;
+    }
   }
 }
 
@@ -324,6 +346,7 @@ function stopHandTracking() {
   stopHandTracker(handTrackerState);
   clearHandOverlay();
   toggleTrackingBtn.textContent = 'Start Hand Tracking';
+  stopCameraBtn.hidden = true;
   setTrackingStatus('Camera is off — Mouse/Keyboard Active');
 }
 
@@ -337,6 +360,8 @@ toggleTrackingBtn.addEventListener('click', () => {
     startHandTracking();
   }
 });
+
+stopCameraBtn.addEventListener('click', stopHandTracking);
 
 toggleGridBtn.addEventListener('click', () => {
   gridHelper.visible = !gridHelper.visible;

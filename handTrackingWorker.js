@@ -1,5 +1,3 @@
-import { FilesetResolver, HandLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest";
-
 let handLandmarker = null;
 
 self.addEventListener("message", async (event) => {
@@ -8,6 +6,13 @@ self.addEventListener("message", async (event) => {
   if (type === "initialize") {
     try {
       const { config } = event.data;
+      importScripts(config.libraryScriptUrl);
+
+      if (!self.Vision) {
+        throw new Error("MediaPipe Vision bundle did not expose its browser API.");
+      }
+
+      const { FilesetResolver, HandLandmarker } = self.Vision;
       const visionFileset = await FilesetResolver.forVisionTasks(config.wasmBaseUrl);
       handLandmarker = await HandLandmarker.createFromOptions(visionFileset, {
         baseOptions: {
@@ -22,9 +27,12 @@ self.addEventListener("message", async (event) => {
       });
       self.postMessage({ type: "ready" });
     } catch (error) {
+      console.error("[hand-tracking-worker] MediaPipe initialization failed.", error);
       self.postMessage({
         type: "error",
+        phase: "initialize",
         message: error.message || "MediaPipe hand tracking could not be initialized.",
+        stack: error.stack || "",
       });
     }
     return;
@@ -41,9 +49,12 @@ self.addEventListener("message", async (event) => {
         handedness: result.handedness || [],
       });
     } catch (error) {
+      console.error("[hand-tracking-worker] Landmark detection failed.", error);
       self.postMessage({
         type: "error",
+        phase: "detection",
         message: error.message || "Hand landmark detection failed.",
+        stack: error.stack || "",
       });
     } finally {
       bitmap.close();
