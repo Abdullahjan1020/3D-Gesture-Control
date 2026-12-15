@@ -61,4 +61,16 @@ export const CONFIG = {
     mirror: true,
     inferenceIntervalMs: 33,
   },
+  gestures: {
+    enabled: true,
+    pinchThreshold: 0.055,
+    pinchReleaseThreshold: 0.075,
+    fistTipToWristRatio: 1.15,
+    fistFingerCount: 3,
+    rotationSensitivityX: 3.2,
+    rotationSensitivityY: 2.4,
+    zoomSensitivity: 4,
+    maxPitchRadians: 0.65,
+    minPitchRadians: -0.25,
+  }
 };

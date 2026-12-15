@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3D Terminal Viewer — Phase 2</title>
+  <title>3D Terminal Viewer — Phase 3</title>
   <link rel="stylesheet" href="style.css" />
   <script type="importmap">
     {
@@ -26,7 +26,7 @@
     <aside class="control-pane" aria-label="Controls">
       <header class="pane-header">
         <h1>Terminal View</h1>
-        <p class="subtitle">Phase 2 · Hand Tracking</p>
+        <p class="subtitle">Phase 3 · Core Gestures</p>
       </header>
 
       <section class="tracking-panel" aria-label="Hand tracking preview">
@@ -36,6 +36,9 @@
         </div>
         <p id="tracking-status" class="tracking-status" role="status" aria-live="polite">
           Camera is off — Mouse/Keyboard Active
+        </p>
+        <p id="gesture-status" class="gesture-status" role="status" aria-live="polite">
+          Gesture: Ready
         </p>
         <button id="toggle-tracking-btn" type="button" class="btn btn-secondary">
           Start Hand Tracking
@@ -56,7 +59,10 @@
           <li><strong>Left drag:</strong> Orbit</li>
           <li><strong>Right drag:</strong> Pan</li>
           <li><strong>Scroll / + / -:</strong> Zoom</li>
-          <li><strong>R:</strong> Reset camera</li>
+          <li><strong>R:</strong> Reset camera and model</li>
+          <li><strong>Open hand:</strong> Rotate</li>
+          <li><strong>Pinch:</strong> Move hand to zoom</li>
+          <li><strong>Fist:</strong> Reset view</li>
         </ul>
       </section>
     </aside>

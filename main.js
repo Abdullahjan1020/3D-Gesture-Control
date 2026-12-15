@@ -7,6 +7,11 @@ import {
   initHandTracker,
   stopHandTracker,
 } from './handTracker.js';
+import {
+  applyRotationFromHand,
+  createGestureState,
+  evaluateHandMovement,
+} from './gestureInterpreter.js';
 
 const hostEl = document.getElementById('canvas-host');
 const statusEl = document.getElementById('status-text');
@@ -16,9 +21,11 @@ const videoEl = document.getElementById('webcam-video');
 const cameraPreviewEl = document.getElementById('camera-preview');
 const handOverlayCanvas = document.getElementById('hand-overlay-canvas');
 const trackingStatusEl = document.getElementById('tracking-status');
+const gestureStatusEl = document.getElementById('gesture-status');
 const toggleTrackingBtn = document.getElementById('toggle-tracking-btn');
 const stopCameraBtn = document.getElementById('stop-camera-btn');
 const handTrackerState = createHandTrackerState();
+const gestureState = createGestureState();
 const handOverlayContext = handOverlayCanvas.getContext('2d');
 let isTrackingStartup = false;
 
@@ -188,8 +195,11 @@ controls.update();
 function resetCamera() {
   camera.position.set(...CONFIG.camera.initialPosition);
   controls.target.set(...CONFIG.camera.target);
+  modelRoot.position.set(...CONFIG.model.position);
+  modelRoot.scale.setScalar(CONFIG.model.scale);
+  modelRoot.rotation.set(0, CONFIG.model.rotationY, 0);
   controls.update();
-  setStatus('View reset to default');
+  setStatus('Camera and model reset to default');
 }
 
 function setStatus(msg) {
@@ -264,6 +274,27 @@ function setTrackingStatus(message) {
   trackingStatusEl.textContent = message;
 }
 
+function setGestureStatus(message) {
+  gestureStatusEl.textContent = `Gesture: ${message}`;
+}
+
+function applyZoomFromHand(frameGesture) {
+  if (!frameGesture.hasHand || !frameGesture.isPinching || frameGesture.isFist) {
+    return;
+  }
+
+  const offset = camera.position.clone().sub(controls.target);
+  const distance = offset.length();
+  const nextDistance = THREE.MathUtils.clamp(
+    distance * Math.exp(frameGesture.deltaY * CONFIG.gestures.zoomSensitivity),
+    controls.minDistance,
+    controls.maxDistance
+  );
+  offset.setLength(nextDistance);
+  camera.position.copy(controls.target).add(offset);
+  controls.update();
+}
+
 function getCameraErrorMessage(errorName, message) {
   if (errorName === 'NotAllowedError' || errorName === 'PermissionDeniedError') {
     return 'Camera permission denied';
@@ -301,10 +332,39 @@ async function startHandTracking() {
       onResults: (trackingResult) => {
         const hasHand = drawHandLandmarks(trackingResult);
         setTrackingStatus(hasHand ? 'Tracking Active' : 'No Hand Detected');
+
+        if (!CONFIG.gestures.enabled) {
+          setGestureStatus('Ready');
+          return;
+        }
+
+        const frameGesture = evaluateHandMovement(
+          trackingResult.landmarks[0],
+          gestureState
+        );
+        if (frameGesture.fistStarted) {
+          resetCamera();
+        } else if (frameGesture.isPinching && !frameGesture.isFist) {
+          applyZoomFromHand(frameGesture);
+        } else {
+          applyRotationFromHand(modelRoot, frameGesture);
+        }
+
+        if (frameGesture.isFist) {
+          setGestureStatus('Fist Reset');
+        } else if (frameGesture.isPinching) {
+          setGestureStatus('Pinch Zoom');
+        } else if (frameGesture.hasHand) {
+          setGestureStatus('Rotate');
+        } else {
+          setGestureStatus('Ready');
+        }
       },
       onError: (error) => {
         reportTrackingError(error, handTrackerState.errorPhase || 'detection');
         clearHandOverlay();
+        evaluateHandMovement(null, gestureState);
+        setGestureStatus('Ready');
         toggleTrackingBtn.textContent = 'Retry Hand Tracking';
         stopCameraBtn.hidden = !handTrackerState.stream;
         setTrackingStatus(
@@ -345,6 +405,8 @@ async function startHandTracking() {
 function stopHandTracking() {
   stopHandTracker(handTrackerState);
   clearHandOverlay();
+  evaluateHandMovement(null, gestureState);
+  setGestureStatus('Ready');
   toggleTrackingBtn.textContent = 'Start Hand Tracking';
   stopCameraBtn.hidden = true;
   setTrackingStatus('Camera is off — Mouse/Keyboard Active');

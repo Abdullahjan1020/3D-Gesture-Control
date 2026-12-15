@@ -119,6 +119,15 @@ body {
   font-size: 0.82rem;
 }
 
+.gesture-status {
+  padding: 7px 10px;
+  border-left: 3px solid var(--accent);
+  background: #f3efe8;
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
 .control-group {
   display: flex;
   flex-direction: column;
