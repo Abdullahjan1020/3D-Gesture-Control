@@ -150,6 +150,7 @@ function scheduleVideoFrame(trackerState, generation) {
       now - trackerState.lastFrameTimestamp >= trackerState.inferenceIntervalMs &&
       video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
     ) {
+      // Keep inference off the UI thread and allow only one transferable frame in flight.
       trackerState.framePending = true;
       trackerState.lastFrameTimestamp = now;
       createImageBitmap(video)

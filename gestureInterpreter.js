@@ -103,6 +103,7 @@ export function evaluateHandMovement(
   const pinchDistance = computeLandmarkDistance2D(thumbTip, indexTip);
   gestureState.pinchDistance = pinchDistance;
 
+  // Separate engage/release thresholds keep noisy landmark distances from flickering pinch state.
   if (!gestureState.isPinching && pinchDistance <= gestureConfig.pinchThreshold) {
     gestureState.isPinching = true;
   } else if (gestureState.isPinching && pinchDistance >= gestureConfig.pinchReleaseThreshold) {
@@ -147,6 +148,7 @@ export function evaluateHandMovement(
   }
 
   const holdDurationMs = gestureConfig.holdDurationMs;
+  // A gesture only activates after remaining the same candidate for the full configured hold.
   const holdProgress = candidate
     ? Math.min(1, (now - gestureState.gestureCandidateSince) / holdDurationMs)
     : 0;
