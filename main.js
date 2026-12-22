@@ -731,6 +731,7 @@ function captureActionState() {
 
 function recordActionState() {
   actionHistory.push(captureActionState());
+  // Keep undo memory bounded while retaining the newest configured number of actions.
   if (actionHistory.length > CONFIG.assistant.actionHistoryLimit) {
     actionHistory.shift();
   }
@@ -746,6 +747,7 @@ function updateAssistantReply(message, targetKey = null) {
 }
 
 function restoreHighlight() {
+  // Restore each shared material's baseline before discarding its highlight snapshot.
   highlightedMaterials.forEach((original, material) => {
     if (original.emissive && material.emissive) {
       material.emissive.copy(original.emissive);
