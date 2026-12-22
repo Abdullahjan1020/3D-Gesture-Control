@@ -37,22 +37,30 @@ export function createGestureState() {
     prevCenter: null,
     pinchDistance: null,
     wasFist: false,
+    gestureCandidate: null,
+    gestureCandidateSince: 0,
+    activeGesture: null,
+    smoothedDeltaX: 0,
+    smoothedDeltaY: 0,
   };
 }
 
 /**
  * Detects a curled fist by comparing fingertips with the wrist-to-palm scale.
  */
-function isClosedFist(landmarks, gestureConfig) {
+function isClosedFist(landmarks, gestureConfig, wasFist) {
   const wrist = landmarks[0];
   const palmScale = computeLandmarkDistance2D(wrist, landmarks[9]);
   if (palmScale === 0) {
     return false;
   }
 
+  const tipToWristRatio = wasFist
+    ? gestureConfig.fistReleaseTipToWristRatio
+    : gestureConfig.fistTipToWristRatio;
   const curledFingerCount = [8, 12, 16, 20].reduce((count, tipIndex) => {
     const tipDistance = computeLandmarkDistance2D(wrist, landmarks[tipIndex]);
-    return count + (tipDistance / palmScale <= gestureConfig.fistTipToWristRatio ? 1 : 0);
+    return count + (tipDistance / palmScale <= tipToWristRatio ? 1 : 0);
   }, 0);
 
   return curledFingerCount >= gestureConfig.fistFingerCount;
@@ -61,12 +69,22 @@ function isClosedFist(landmarks, gestureConfig) {
 /**
  * Evaluates pinch state and hand movement delta for a single hand's 21 landmarks.
  */
-export function evaluateHandMovement(landmarks, gestureState, gestureConfig = CONFIG.gestures) {
+export function evaluateHandMovement(
+  landmarks,
+  gestureState,
+  gestureConfig = CONFIG.gestures,
+  now = performance.now()
+) {
   if (!landmarks || landmarks.length < 21) {
     gestureState.isPinching = false;
     gestureState.wasFist = false;
     gestureState.prevCenter = null;
     gestureState.pinchDistance = null;
+    gestureState.gestureCandidate = null;
+    gestureState.gestureCandidateSince = 0;
+    gestureState.activeGesture = null;
+    gestureState.smoothedDeltaX = 0;
+    gestureState.smoothedDeltaY = 0;
     return {
       hasHand: false,
       isPinching: false,
@@ -74,7 +92,9 @@ export function evaluateHandMovement(landmarks, gestureState, gestureConfig = CO
       fistStarted: false,
       pinchDistance: null,
       deltaX: 0,
-      deltaY: 0
+      deltaY: 0,
+      holdGesture: null,
+      holdProgress: 0,
     };
   }
 
@@ -89,30 +109,66 @@ export function evaluateHandMovement(landmarks, gestureState, gestureConfig = CO
     gestureState.isPinching = false;
   }
 
-  const isFist = isClosedFist(landmarks, gestureConfig);
-  const fistStarted = isFist && !gestureState.wasFist;
+  const isFist = isClosedFist(landmarks, gestureConfig, gestureState.wasFist);
   gestureState.wasFist = isFist;
 
   const center = computeHandCenter(landmarks);
-  let deltaX = 0;
-  let deltaY = 0;
+  let rawDeltaX = 0;
+  let rawDeltaY = 0;
 
   if (gestureState.prevCenter) {
     // Mirror X to match the horizontally mirrored selfie/webcam view
-    deltaX = -(center.x - gestureState.prevCenter.x);
-    deltaY = center.y - gestureState.prevCenter.y;
+    rawDeltaX = -(center.x - gestureState.prevCenter.x);
+    rawDeltaY = center.y - gestureState.prevCenter.y;
   }
 
   gestureState.prevCenter = center;
 
+  const smoothingFactor = Math.max(0, Math.min(1, gestureConfig.smoothingFactor));
+  gestureState.smoothedDeltaX +=
+    (rawDeltaX - gestureState.smoothedDeltaX) * smoothingFactor;
+  gestureState.smoothedDeltaY +=
+    (rawDeltaY - gestureState.smoothedDeltaY) * smoothingFactor;
+  const movementDeadzone = gestureConfig.movementDeadzone;
+  const deltaX =
+    Math.abs(gestureState.smoothedDeltaX) < movementDeadzone
+      ? 0
+      : gestureState.smoothedDeltaX;
+  const deltaY =
+    Math.abs(gestureState.smoothedDeltaY) < movementDeadzone
+      ? 0
+      : gestureState.smoothedDeltaY;
+
+  const candidate = isFist ? "fist" : gestureState.isPinching ? "pinch" : null;
+  if (candidate !== gestureState.gestureCandidate) {
+    gestureState.gestureCandidate = candidate;
+    gestureState.gestureCandidateSince = candidate ? now : 0;
+    gestureState.activeGesture = null;
+  }
+
+  const holdDurationMs = gestureConfig.holdDurationMs;
+  const holdProgress = candidate
+    ? Math.min(1, (now - gestureState.gestureCandidateSince) / holdDurationMs)
+    : 0;
+  const previousActiveGesture = gestureState.activeGesture;
+  if (candidate && holdProgress >= 1) {
+    gestureState.activeGesture = candidate;
+  }
+
+  const fistStarted =
+    gestureState.activeGesture === "fist" && previousActiveGesture !== "fist";
+
   return {
     hasHand: true,
-    isPinching: gestureState.isPinching,
+    isPinching: gestureState.activeGesture === "pinch",
     isFist,
     fistStarted,
     pinchDistance,
     deltaX,
-    deltaY
+    deltaY,
+    holdGesture:
+      candidate && gestureState.activeGesture !== candidate ? candidate : null,
+    holdProgress,
   };
 }
 
@@ -120,7 +176,12 @@ export function evaluateHandMovement(landmarks, gestureState, gestureConfig = CO
  * Applies hand-movement rotation to the 3D model group when not pinching.
  */
 export function applyRotationFromHand(modelRoot, frameGesture, gestureConfig = CONFIG.gestures) {
-  if (!frameGesture.hasHand || frameGesture.isPinching || frameGesture.isFist) {
+  if (
+    !frameGesture.hasHand ||
+    frameGesture.isPinching ||
+    frameGesture.isFist ||
+    frameGesture.holdGesture
+  ) {
     return false;
   }
 

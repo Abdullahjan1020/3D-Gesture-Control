@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3D Terminal Viewer — Phase 3</title>
+  <title>3D Terminal Viewer — Phase 4</title>
   <link rel="stylesheet" href="style.css" />
   <script type="importmap">
     {
@@ -26,7 +26,7 @@
     <aside class="control-pane" aria-label="Controls">
       <header class="pane-header">
         <h1>Terminal View</h1>
-        <p class="subtitle">Phase 3 · Core Gestures</p>
+        <p class="subtitle">Phase 4 · Stabilized Controls</p>
       </header>
 
       <section class="tracking-panel" aria-label="Hand tracking preview">
@@ -50,7 +50,15 @@
 
       <div class="control-group">
         <button id="reset-view-btn" type="button" class="btn">Reset View (R)</button>
-        <button id="toggle-grid-btn" type="button" class="btn btn-secondary">Toggle Grid</button>
+        <button id="toggle-lighting-btn" type="button" class="btn btn-secondary">
+          Lighting: Day / Sun (L)
+        </button>
+        <button id="toggle-grid-btn" type="button" class="btn btn-secondary">
+          Grid: On (G)
+        </button>
+        <button id="toggle-wireframe-btn" type="button" class="btn btn-secondary">
+          Wireframe: Off (W)
+        </button>
       </div>
 
       <section class="notes-box">
@@ -60,9 +68,10 @@
           <li><strong>Right drag:</strong> Pan</li>
           <li><strong>Scroll / + / -:</strong> Zoom</li>
           <li><strong>R:</strong> Reset camera and model</li>
+          <li><strong>L:</strong> Switch Day / Evening lighting</li>
+          <li><strong>G / W:</strong> Toggle grid / wireframe</li>
           <li><strong>Open hand:</strong> Rotate</li>
-          <li><strong>Pinch:</strong> Move hand to zoom</li>
-          <li><strong>Fist:</strong> Reset view</li>
+          <li><strong>Pinch / fist:</strong> Hold briefly to zoom / reset</li>
         </ul>
       </section>
     </aside>

@@ -120,12 +120,14 @@ body {
 }
 
 .gesture-status {
+  min-height: 2.4em;
   padding: 7px 10px;
   border-left: 3px solid var(--accent);
   background: #f3efe8;
   color: var(--text-primary);
   font-size: 0.82rem;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .control-group {
