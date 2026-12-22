@@ -19,6 +19,11 @@ const resetBtn = document.getElementById('reset-view-btn');
 const toggleGridBtn = document.getElementById('toggle-grid-btn');
 const toggleLightingBtn = document.getElementById('toggle-lighting-btn');
 const toggleWireframeBtn = document.getElementById('toggle-wireframe-btn');
+const toggleAccessibilityBtn = document.getElementById('toggle-accessibility-btn');
+const assistantMessageEl = document.getElementById('assistant-message');
+const assistantTargetEl = document.getElementById('assistant-target');
+const assistantDensityEl = document.getElementById('assistant-density');
+const gestureIndicatorEl = document.getElementById('gesture-indicator');
 const videoEl = document.getElementById('webcam-video');
 const cameraPreviewEl = document.getElementById('camera-preview');
 const handOverlayCanvas = document.getElementById('hand-overlay-canvas');
@@ -32,6 +37,12 @@ const handOverlayContext = handOverlayCanvas.getContext('2d');
 let isTrackingStartup = false;
 let lightingMode = CONFIG.lighting.defaultMode;
 let wireframeEnabled = CONFIG.view.wireframeDefault;
+let highlightedTargetKey = null;
+let largeTextEnabled = CONFIG.accessibility.defaultLargeText;
+let highContrastEnabled = CONFIG.accessibility.defaultHighContrast;
+let wasHandDetected = false;
+const actionHistory = [];
+const highlightedMaterials = new Map();
 const originalWireframeByMaterial = new WeakMap();
 
 videoEl.addEventListener('loadedmetadata', () => {
@@ -118,7 +129,8 @@ function applyLightingMode(mode) {
   lampLight.distance = lighting.lampDistance;
   lampLight.decay = lighting.lampDecay;
   toggleLightingBtn.textContent =
-    `Lighting: ${lighting.label} (${CONFIG.shortcuts.lighting.toUpperCase()})`;
+    `Day / Evening (${CONFIG.shortcuts.lighting.toUpperCase()})`;
+  toggleLightingBtn.setAttribute('aria-label', 'Toggle Day / Evening lighting');
   toggleLightingBtn.setAttribute('aria-pressed', String(mode === 'evening'));
 }
 
@@ -146,13 +158,19 @@ function setModelWireframe(enabled) {
 
 function toggleLightingMode() {
   const nextMode = lightingMode === 'day' ? 'evening' : 'day';
+  recordActionState();
   applyLightingMode(nextMode);
-  setStatus(`${CONFIG.lighting.modes[nextMode].label} lighting`);
+  const message = `${CONFIG.lighting.modes[nextMode].label} lighting`;
+  setStatus(message);
+  updateAssistantReply(message, highlightedTargetKey);
+  setGestureStatus('Panel action', 'Panel Action');
 }
 
 function toggleWireframeMode() {
+  recordActionState();
   setModelWireframe(!wireframeEnabled);
   setStatus(`Wireframe ${wireframeEnabled ? 'on' : 'off'}`);
+  setGestureStatus('Panel action', 'Panel Action');
 }
 
 applyLightingMode(lightingMode);
@@ -197,7 +215,9 @@ function addSceneBox(parent, size, position, material) {
   return addSceneMesh(parent, new THREE.BoxGeometry(...size), material, position);
 }
 
-function createShelter(parent, platformTop, shelterConfig) {
+function createShelter(assemblyParent, platformTop, shelterConfig) {
+  const parent = new THREE.Group();
+  assemblyParent.add(parent);
   const {
     positionXZ,
     width,
@@ -297,9 +317,12 @@ function createShelter(parent, platformTop, shelterConfig) {
       benchLegMaterial
     );
   }
+  return parent;
 }
 
-function createBusStopSign(parent, platformTop, signConfig) {
+function createBusStopSign(assemblyParent, platformTop, signConfig) {
+  const parent = new THREE.Group();
+  assemblyParent.add(parent);
   const [centerX, centerZ] = signConfig.positionXZ;
   const board = signConfig.board;
   const poleMaterial = createSceneMaterial(
@@ -363,9 +386,12 @@ function createBusStopSign(parent, platformTop, signConfig) {
     signTextMaterial,
     [centerX, boardY, centerZ + board.depth / 2 + board.textOffset]
   );
+  return parent;
 }
 
-function createBus(parent, roadTop, busConfig) {
+function createBus(assemblyParent, roadTop, busConfig) {
+  const parent = new THREE.Group();
+  assemblyParent.add(parent);
   const [centerX, centerZ] = busConfig.positionXZ;
   const bodyBottom =
     roadTop + busConfig.wheelRadius * 2 - busConfig.bodyBottomOverlap;
@@ -557,6 +583,7 @@ function createBus(parent, roadTop, busConfig) {
       headlightMaterial
     );
   }
+  return parent;
 }
 
 function createProceduralBusStop() {
@@ -611,10 +638,10 @@ function createProceduralBusStop() {
     createSceneMaterial(road.color, road.roughness)
   );
 
-  createShelter(group, platformTop, busStop.shelter);
-  createBusStopSign(group, platformTop, busStop.sign);
-  createBus(group, roadTop, busStop.bus);
-  return group;
+  const shelterGroup = createShelter(group, platformTop, busStop.shelter);
+  const busSignGroup = createBusStopSign(group, platformTop, busStop.sign);
+  const busGroup = createBus(group, roadTop, busStop.bus);
+  return { group, shelterGroup, busSignGroup, busGroup };
 }
 
 const modelRoot = new THREE.Group();
@@ -623,8 +650,14 @@ modelRoot.position.set(...CONFIG.model.position);
 modelRoot.rotation.y = CONFIG.model.rotationY;
 scene.add(modelRoot);
 
-const proceduralAssembly = createProceduralBusStop();
-modelRoot.add(proceduralAssembly);
+const proceduralScene = createProceduralBusStop();
+const { shelterGroup, busSignGroup, busGroup } = proceduralScene;
+const targetGroups = {
+  shelter: shelterGroup,
+  bus: busGroup,
+  sign: busSignGroup,
+};
+modelRoot.add(proceduralScene.group);
 setModelWireframe(wireframeEnabled);
 
 function loadConfiguredModel() {
@@ -639,7 +672,7 @@ function loadConfiguredModel() {
   loader.load(
     CONFIG.model.gltfUrl,
     (gltf) => {
-      modelRoot.remove(proceduralAssembly);
+      modelRoot.remove(proceduralScene.group);
       const loaded = gltf.scene;
       loaded.traverse((obj) => {
         if (obj.isMesh) {
@@ -671,14 +704,142 @@ controls.maxDistance = CONFIG.camera.maxDistance;
 controls.maxPolarAngle = Math.PI / 2 - 0.03;
 controls.update();
 
-function resetCamera() {
-  camera.position.set(...CONFIG.camera.initialPosition);
-  controls.target.set(...CONFIG.camera.target);
+function setCameraPose(position, target) {
+  const dampingEnabled = controls.enableDamping;
+  controls.enableDamping = false;
+  // Clear pending OrbitControls deltas before applying the exact saved pose.
+  controls.update();
+  camera.position.fromArray(position);
+  controls.target.fromArray(target);
+  controls.update();
+  controls.enableDamping = dampingEnabled;
+}
+
+function captureActionState() {
+  return {
+    cameraPosition: camera.position.toArray(),
+    controlsTarget: controls.target.toArray(),
+    modelPosition: modelRoot.position.toArray(),
+    modelScale: modelRoot.scale.toArray(),
+    modelRotation: modelRoot.rotation.toArray(),
+    lightingMode,
+    highlightedTargetKey,
+    gridVisible: gridHelper.visible,
+    wireframeEnabled,
+  };
+}
+
+function recordActionState() {
+  actionHistory.push(captureActionState());
+  if (actionHistory.length > CONFIG.assistant.actionHistoryLimit) {
+    actionHistory.shift();
+  }
+}
+
+function updateAssistantReply(message, targetKey = null) {
+  const target = targetKey ? CONFIG.assistant.targets[targetKey] : null;
+  assistantMessageEl.textContent = message;
+  assistantTargetEl.textContent = target ? target.label : 'Bus-stop scene';
+  assistantDensityEl.textContent = target
+    ? target.densityReadout
+    : CONFIG.assistant.sceneDensityReadout;
+}
+
+function restoreHighlight() {
+  highlightedMaterials.forEach((original, material) => {
+    if (original.emissive && material.emissive) {
+      material.emissive.copy(original.emissive);
+      material.emissiveIntensity = original.emissiveIntensity;
+    }
+    if (original.color && material.color) {
+      material.color.copy(original.color);
+    }
+  });
+  highlightedMaterials.clear();
+  highlightedTargetKey = null;
+}
+
+function highlightTarget(targetKey) {
+  const group = targetGroups[targetKey];
+  const target = CONFIG.assistant.targets[targetKey];
+  if (!group || !target) {
+    throw new Error(`Unknown scene highlight target: ${targetKey}`);
+  }
+
+  restoreHighlight();
+  group.traverse((object) => {
+    if (!object.isMesh) {
+      return;
+    }
+
+    const materials = Array.isArray(object.material)
+      ? object.material
+      : [object.material];
+    materials.forEach((material) => {
+      if (!material.emissive && !material.color) {
+        return;
+      }
+      if (!highlightedMaterials.has(material)) {
+        highlightedMaterials.set(material, {
+          emissive: material.emissive ? material.emissive.clone() : null,
+          emissiveIntensity: material.emissiveIntensity,
+          color: material.emissive ? null : material.color.clone(),
+        });
+      }
+      if (material.emissive) {
+        material.emissive.setHex(CONFIG.assistant.highlightColor);
+        material.emissiveIntensity = CONFIG.assistant.highlightIntensity;
+      } else {
+        material.color.setHex(CONFIG.assistant.highlightColor);
+      }
+    });
+  });
+  highlightedTargetKey = targetKey;
+}
+
+function restoreActionState(state) {
+  setCameraPose(state.cameraPosition, state.controlsTarget);
+  modelRoot.position.fromArray(state.modelPosition);
+  modelRoot.scale.fromArray(state.modelScale);
+  modelRoot.rotation.fromArray(state.modelRotation);
+  applyLightingMode(state.lightingMode);
+  setGridVisible(state.gridVisible, { record: false, updateStatus: false });
+  setModelWireframe(state.wireframeEnabled);
+  if (state.highlightedTargetKey) {
+    highlightTarget(state.highlightedTargetKey);
+  } else {
+    restoreHighlight();
+  }
+  controls.update();
+  setStatus('Previous action restored');
+  updateAssistantReply('Previous action restored.', highlightedTargetKey);
+}
+
+function undoLastAction() {
+  const previousState = actionHistory.pop();
+  if (!previousState) {
+    updateAssistantReply(CONFIG.assistant.undoEmptyMessage);
+    setStatus(CONFIG.assistant.undoEmptyMessage);
+    setGestureStatus('Panel action', 'Panel Action');
+    return;
+  }
+  restoreActionState(previousState);
+  setGestureStatus('Panel action', 'Panel Action');
+}
+
+function resetCamera({ recordHistory = true } = {}) {
+  if (recordHistory) {
+    recordActionState();
+  }
+  setCameraPose(CONFIG.camera.initialPosition, CONFIG.camera.target);
   modelRoot.position.set(...CONFIG.model.position);
   modelRoot.scale.setScalar(CONFIG.model.scale);
   modelRoot.rotation.set(0, CONFIG.model.rotationY, 0);
+  restoreHighlight();
   controls.update();
   setStatus('Camera and model reset to default');
+  updateAssistantReply('View reset. Your scene is ready to explore.');
+  setGestureStatus('View reset', 'Panel Action');
 }
 
 function setStatus(msg) {
@@ -757,11 +918,53 @@ function setTrackingStatus(message) {
   }
 }
 
-function setGestureStatus(message) {
+function setGestureStatus(message, indicator = 'Idle') {
   const status = `Gesture: ${message}`;
   if (gestureStatusEl.textContent !== status) {
     gestureStatusEl.textContent = status;
   }
+  gestureIndicatorEl.textContent = indicator;
+}
+
+function applyAccessibilitySettings() {
+  const palette = CONFIG.accessibility.highContrastPalette;
+  const style = document.documentElement.style;
+  const paletteProperties = {
+    page: '--hc-page',
+    panel: '--hc-panel',
+    canvas: '--hc-canvas',
+    text: '--hc-text',
+    muted: '--hc-muted',
+    border: '--hc-border',
+    accent: '--hc-accent',
+    accentHover: '--hc-accent-hover',
+    secondary: '--hc-secondary',
+    secondaryHover: '--hc-secondary-hover',
+  };
+  Object.entries(paletteProperties).forEach(([key, property]) => {
+    style.setProperty(property, palette[key]);
+  });
+  style.setProperty(
+    '--text-scale',
+    largeTextEnabled ? String(CONFIG.accessibility.largeTextScale) : '1'
+  );
+  document.body.classList.toggle('high-contrast', highContrastEnabled);
+  toggleAccessibilityBtn.textContent =
+    `Large Text / High-Contrast: ${largeTextEnabled || highContrastEnabled ? 'On' : 'Off'}`;
+  toggleAccessibilityBtn.setAttribute(
+    'aria-pressed',
+    String(largeTextEnabled || highContrastEnabled)
+  );
+}
+
+function runHighlightAction(targetKey) {
+  const target = CONFIG.assistant.targets[targetKey];
+  recordActionState();
+  highlightTarget(targetKey);
+  const message = `${target.label} highlighted. ${target.statusMessage}`;
+  updateAssistantReply(message, targetKey);
+  setStatus(message);
+  setGestureStatus('Panel action', 'Panel Action');
 }
 
 function applyZoomFromHand(frameGesture) {
@@ -809,6 +1012,7 @@ async function startHandTracking() {
   isTrackingStartup = true;
   toggleTrackingBtn.disabled = true;
   toggleTrackingBtn.textContent = 'Starting...';
+  toggleTrackingBtn.setAttribute('aria-pressed', 'true');
   setTrackingStatus('Camera Starting');
 
   const result = await initHandTracker(
@@ -818,9 +1022,15 @@ async function startHandTracking() {
       onResults: (trackingResult) => {
         const hasHand = drawHandLandmarks(trackingResult);
         setTrackingStatus(hasHand ? 'Tracking Active' : 'No Hand Detected');
+        if (hasHand) {
+          wasHandDetected = true;
+        } else if (wasHandDetected) {
+          wasHandDetected = false;
+          updateAssistantReply(CONFIG.assistant.trackingLostMessage);
+        }
 
         if (!CONFIG.gestures.enabled) {
-          setGestureStatus('Ready');
+          setGestureStatus('Ready', 'Idle');
           return;
         }
 
@@ -837,25 +1047,34 @@ async function startHandTracking() {
         }
 
         if (frameGesture.holdGesture === 'fist') {
-          setGestureStatus(`Hold fist to reset (${Math.round(frameGesture.holdProgress * 100)}%)`);
+          setGestureStatus(
+            `Hold fist to reset (${Math.round(frameGesture.holdProgress * 100)}%)`,
+            'Hold Reset'
+          );
         } else if (frameGesture.isFist) {
-          setGestureStatus('Fist held — reset complete');
+          setGestureStatus('Fist held — reset complete', 'Hold Reset');
         } else if (frameGesture.holdGesture === 'pinch') {
-          setGestureStatus(`Hold pinch to zoom (${Math.round(frameGesture.holdProgress * 100)}%)`);
+          setGestureStatus(
+            `Hold pinch to zoom (${Math.round(frameGesture.holdProgress * 100)}%)`,
+            'Pinch Zoom'
+          );
         } else if (frameGesture.isPinching) {
-          setGestureStatus('Pinch Zoom');
+          setGestureStatus('Pinch Zoom', 'Pinch Zoom');
         } else if (frameGesture.hasHand) {
-          setGestureStatus('Rotate');
+          setGestureStatus('Rotate', 'Rotate');
         } else {
-          setGestureStatus('Ready');
+          setGestureStatus('Ready', 'Idle');
         }
       },
       onError: (error) => {
         reportTrackingError(error, handTrackerState.errorPhase || 'detection');
         clearHandOverlay();
         evaluateHandMovement(null, gestureState);
-        setGestureStatus('Ready');
+        wasHandDetected = false;
+        updateAssistantReply(CONFIG.assistant.trackingLostMessage);
+        setGestureStatus('Ready', 'Idle');
         toggleTrackingBtn.textContent = 'Retry Hand Tracking';
+        toggleTrackingBtn.setAttribute('aria-pressed', 'false');
         stopCameraBtn.hidden = !handTrackerState.stream;
         setTrackingStatus(
           `Hand Tracking Unavailable — Mouse/Keyboard Active (${error.message}). ` +
@@ -869,10 +1088,12 @@ async function startHandTracking() {
   toggleTrackingBtn.disabled = false;
   if (result.ok) {
     toggleTrackingBtn.textContent = 'Stop Hand Tracking';
+    toggleTrackingBtn.setAttribute('aria-pressed', 'true');
     stopCameraBtn.hidden = true;
     setTrackingStatus('Tracking Active — show one hand to the camera');
   } else {
     clearHandOverlay();
+    toggleTrackingBtn.setAttribute('aria-pressed', 'false');
     toggleTrackingBtn.textContent = 'Retry Hand Tracking';
     const error = new Error(result.error || 'Hand tracking could not be initialized.');
     error.name = result.errorName || 'Error';
@@ -896,8 +1117,10 @@ function stopHandTracking() {
   stopHandTracker(handTrackerState);
   clearHandOverlay();
   evaluateHandMovement(null, gestureState);
-  setGestureStatus('Ready');
+  wasHandDetected = false;
+  setGestureStatus('Ready', 'Idle');
   toggleTrackingBtn.textContent = 'Start Hand Tracking';
+  toggleTrackingBtn.setAttribute('aria-pressed', 'false');
   stopCameraBtn.hidden = true;
   setTrackingStatus('Camera is off — Mouse/Keyboard Active');
 }
@@ -920,12 +1143,18 @@ toggleTrackingBtn.addEventListener('click', () => {
 
 stopCameraBtn.addEventListener('click', stopHandTracking);
 
-function setGridVisible(visible) {
+function setGridVisible(visible, options = {}) {
+  if (options.record !== false) {
+    recordActionState();
+  }
   gridHelper.visible = visible;
   toggleGridBtn.textContent =
     `Grid: ${visible ? 'On' : 'Off'} (${CONFIG.shortcuts.grid.toUpperCase()})`;
   toggleGridBtn.setAttribute('aria-pressed', String(visible));
-  setStatus(visible ? 'Reference grid shown' : 'Reference grid hidden');
+  if (options.updateStatus !== false) {
+    setStatus(visible ? 'Reference grid shown' : 'Reference grid hidden');
+    setGestureStatus('Panel action', 'Panel Action');
+  }
 }
 
 toggleGridBtn.addEventListener('click', () => {
@@ -934,6 +1163,43 @@ toggleGridBtn.addEventListener('click', () => {
 toggleGridBtn.textContent =
   `Grid: ${gridHelper.visible ? 'On' : 'Off'} (${CONFIG.shortcuts.grid.toUpperCase()})`;
 toggleGridBtn.setAttribute('aria-pressed', String(gridHelper.visible));
+toggleGridBtn.setAttribute('aria-label', 'Toggle reference grid');
+toggleWireframeBtn.setAttribute('aria-label', 'Toggle wireframe view');
+toggleTrackingBtn.setAttribute('aria-pressed', 'false');
+toggleTrackingBtn.setAttribute('aria-label', 'Start or stop hand tracking');
+stopCameraBtn.setAttribute('aria-label', 'Turn camera off');
+resetBtn.setAttribute('aria-label', 'Reset camera and scene view');
+
+document.getElementById('highlight-shelter-btn').addEventListener('click', () => {
+  runHighlightAction('shelter');
+});
+document.getElementById('highlight-bus-btn').addEventListener('click', () => {
+  runHighlightAction('bus');
+});
+document.getElementById('highlight-sign-btn').addEventListener('click', () => {
+  runHighlightAction('sign');
+});
+document.getElementById('check-status-btn').addEventListener('click', () => {
+  const target = highlightedTargetKey
+    ? CONFIG.assistant.targets[highlightedTargetKey]
+    : null;
+  const message = target
+    ? target.statusMessage
+    : CONFIG.assistant.defaultMessage;
+  updateAssistantReply(message, highlightedTargetKey);
+  setStatus(message);
+  setGestureStatus('Panel action', 'Panel Action');
+});
+document.getElementById('undo-action-btn').addEventListener('click', undoLastAction);
+toggleAccessibilityBtn.addEventListener('click', () => {
+  const enabled = !(largeTextEnabled || highContrastEnabled);
+  largeTextEnabled = enabled;
+  highContrastEnabled = enabled;
+  applyAccessibilitySettings();
+  setGestureStatus('Panel action', 'Panel Action');
+});
+updateAssistantReply(CONFIG.assistant.defaultMessage);
+applyAccessibilitySettings();
 
 window.addEventListener('keydown', (e) => {
   // Avoid hijacking keys when typing inside an input

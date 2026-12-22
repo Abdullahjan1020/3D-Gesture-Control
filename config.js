@@ -255,6 +255,50 @@ export const CONFIG = {
   view: {
     wireframeDefault: false,
   },
+  assistant: {
+    defaultMessage: "The bus-stop scene is ready. Choose an action or use a gesture.",
+    sceneDensityReadout: "40 scene meshes",
+    highlightColor: 0xc56f45,
+    highlightIntensity: 0.72,
+    actionHistoryLimit: 20,
+    undoEmptyMessage: "Nothing to undo yet. Your current view is unchanged.",
+    trackingLostMessage:
+      "Hand tracking paused. Your view is safe; use the panel, mouse, or keyboard anytime.",
+    targets: {
+      shelter: {
+        label: "Shelter",
+        statusMessage: "Shelter details are ready to view.",
+        densityReadout: "11 scene meshes",
+      },
+      bus: {
+        label: "Bus",
+        statusMessage: "Bus details are ready to view.",
+        densityReadout: "26 scene meshes",
+      },
+      sign: {
+        label: "BUS Sign",
+        statusMessage: "BUS sign details are ready to view.",
+        densityReadout: "3 scene meshes",
+      },
+    },
+  },
+  accessibility: {
+    defaultLargeText: false,
+    defaultHighContrast: false,
+    largeTextScale: 1.16,
+    highContrastPalette: {
+      page: "#fffdf8",
+      panel: "#ffffff",
+      canvas: "#eee8dc",
+      text: "#171512",
+      muted: "#413d36",
+      border: "#5a5145",
+      accent: "#78351f",
+      accentHover: "#572514",
+      secondary: "#e2dbcf",
+      secondaryHover: "#d2c9ba",
+    },
+  },
   shortcuts: {
     reset: "r",
     lighting: "l",
