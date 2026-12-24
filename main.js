@@ -1,3 +1,10 @@
+/**
+ * Responsibility: assemble and run the 3D Terminal Viewer, UI actions, and gesture controls.
+ * Entry points/sections: Three.js scene and bus-stop builders, view/action state handlers,
+ * tracking callbacks, UI/keyboard listeners, resize handling, and animate().
+ * Connected files: config.js provides settings; handTracker.js provides camera frames;
+ * gestureInterpreter.js converts landmarks; index.html supplies controls; style.css styles them.
+ */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -45,11 +52,12 @@ const actionHistory = [];
 const highlightedMaterials = new Map();
 const originalWireframeByMaterial = new WeakMap();
 
+/** Keep the preview's aspect ratio aligned with the actual webcam stream. */
 videoEl.addEventListener('loadedmetadata', () => {
   cameraPreviewEl.style.aspectRatio = `${videoEl.videoWidth} / ${videoEl.videoHeight}`;
 });
 
-// 1. Scene, camera, and renderer setup
+// [DEMO: 3D Viewport] Create the Three.js scene, camera, and renderer.
 const initialLighting = CONFIG.lighting.modes[lightingMode];
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(initialLighting.skyColor);
@@ -76,7 +84,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 hostEl.appendChild(renderer.domElement);
 
-// 2. Natural lighting (no neon or harsh contrast)
+// [DEMO: Day/Evening Lighting - L] Configure the scene's natural and lamp lighting.
 const hemiLight = new THREE.HemisphereLight(
   initialLighting.hemiSky,
   initialLighting.hemiGround,
@@ -103,6 +111,7 @@ const lampLight = new THREE.PointLight(
 lampLight.position.set(...initialLighting.lampPosition);
 scene.add(lampLight);
 
+/** Apply a configured day/evening palette to the sky, fog, and all lights. */
 function applyLightingMode(mode) {
   const lighting = CONFIG.lighting.modes[mode];
   if (!lighting) {
@@ -134,6 +143,7 @@ function applyLightingMode(mode) {
   toggleLightingBtn.setAttribute('aria-pressed', String(mode === 'evening'));
 }
 
+/** [DEMO: Wireframe - W] Toggle mesh materials while preserving original wireframe flags. */
 function setModelWireframe(enabled) {
   wireframeEnabled = enabled;
   modelRoot.traverse((object) => {
@@ -156,6 +166,7 @@ function setModelWireframe(enabled) {
   toggleWireframeBtn.setAttribute('aria-pressed', String(enabled));
 }
 
+/** [DEMO: Day/Evening Lighting - L] Record undo state and switch between lighting modes. */
 function toggleLightingMode() {
   const nextMode = lightingMode === 'day' ? 'evening' : 'day';
   recordActionState();
@@ -166,6 +177,7 @@ function toggleLightingMode() {
   setGestureStatus('Panel action', 'Panel Action');
 }
 
+/** [DEMO: Wireframe - W] Record undo state and invert the model wireframe setting. */
 function toggleWireframeMode() {
   recordActionState();
   setModelWireframe(!wireframeEnabled);
@@ -175,7 +187,7 @@ function toggleWireframeMode() {
 
 applyLightingMode(lightingMode);
 
-// 3. Ground plane and optional reference grid
+// [DEMO: Grid - G] Add the ground plane and independently toggleable reference grid.
 const floorGeo = new THREE.PlaneGeometry(CONFIG.floor.size, CONFIG.floor.size);
 const floorMat = new THREE.MeshStandardMaterial({
   color: CONFIG.floor.color,
@@ -197,11 +209,13 @@ gridHelper.position.y = 0.01;
 gridHelper.visible = CONFIG.floor.showGridDefault;
 scene.add(gridHelper);
 
-// 4. Procedural bus stop, built on the y=0 platform base.
+// [DEMO: Bus-Stop Meshes] Build the configured shelter, BUS sign, bus, platform, and road.
+/** Create the standard material shared by procedural scene meshes. */
 function createSceneMaterial(color, roughness) {
   return new THREE.MeshStandardMaterial({ color, roughness });
 }
 
+/** Add a positioned mesh with the scene's shadow behavior. */
 function addSceneMesh(parent, geometry, material, position) {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(...position);
@@ -211,10 +225,12 @@ function addSceneMesh(parent, geometry, material, position) {
   return mesh;
 }
 
+/** Convenience builder for the box-shaped bus-stop components. */
 function addSceneBox(parent, size, position, material) {
   return addSceneMesh(parent, new THREE.BoxGeometry(...size), material, position);
 }
 
+/** [DEMO: Bus-Stop Meshes - Shelter] Build shelter frame, glass, roof, and bench. */
 function createShelter(assemblyParent, platformTop, shelterConfig) {
   const parent = new THREE.Group();
   assemblyParent.add(parent);
@@ -320,6 +336,7 @@ function createShelter(assemblyParent, platformTop, shelterConfig) {
   return parent;
 }
 
+/** [DEMO: Bus-Stop Meshes - BUS Sign] Build the sign and its canvas-rendered label. */
 function createBusStopSign(assemblyParent, platformTop, signConfig) {
   const parent = new THREE.Group();
   assemblyParent.add(parent);
@@ -389,6 +406,7 @@ function createBusStopSign(assemblyParent, platformTop, signConfig) {
   return parent;
 }
 
+/** [DEMO: Bus-Stop Meshes - Bus] Assemble body, panels, windows, wheels, and lights. */
 function createBus(assemblyParent, roadTop, busConfig) {
   const parent = new THREE.Group();
   assemblyParent.add(parent);
@@ -586,6 +604,7 @@ function createBus(assemblyParent, roadTop, busConfig) {
   return parent;
 }
 
+/** Join the platform, curb, road, shelter, sign, and bus into highlightable groups. */
 function createProceduralBusStop() {
   const group = new THREE.Group();
   const busStop = CONFIG.model.busStop;
@@ -660,6 +679,7 @@ const targetGroups = {
 modelRoot.add(proceduralScene.group);
 setModelWireframe(wireframeEnabled);
 
+/** Load an optional configured GLTF; leave the procedural scene active on failure. */
 function loadConfiguredModel() {
   if (!CONFIG.model.gltfUrl) {
     setStatus('Procedural bus-stop scene active — drag to orbit, scroll to zoom, R to reset');
@@ -694,7 +714,7 @@ function loadConfiguredModel() {
 
 loadConfiguredModel();
 
-// 5. OrbitControls (mouse + touch + keyboard fallback)
+// [DEMO: Camera Orbit & Fallbacks] OrbitControls retains mouse, touch, and keyboard navigation.
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(...CONFIG.camera.target);
 controls.enableDamping = true;
@@ -704,6 +724,7 @@ controls.maxDistance = CONFIG.camera.maxDistance;
 controls.maxPolarAngle = Math.PI / 2 - 0.03;
 controls.update();
 
+/** Apply an exact camera/target pose without residual OrbitControls damping deltas. */
 function setCameraPose(position, target) {
   const dampingEnabled = controls.enableDamping;
   controls.enableDamping = false;
@@ -715,6 +736,7 @@ function setCameraPose(position, target) {
   controls.enableDamping = dampingEnabled;
 }
 
+/** Capture the view and scene settings needed by the [DEMO: Highlight & Undo] history. */
 function captureActionState() {
   return {
     cameraPosition: camera.position.toArray(),
@@ -729,6 +751,7 @@ function captureActionState() {
   };
 }
 
+/** Save the current state before a user action, retaining only the configured history. */
 function recordActionState() {
   actionHistory.push(captureActionState());
   // Keep undo memory bounded while retaining the newest configured number of actions.
@@ -737,6 +760,7 @@ function recordActionState() {
   }
 }
 
+/** Update the assistant message, selected target, and scene-density readout. */
 function updateAssistantReply(message, targetKey = null) {
   const target = targetKey ? CONFIG.assistant.targets[targetKey] : null;
   assistantMessageEl.textContent = message;
@@ -746,6 +770,7 @@ function updateAssistantReply(message, targetKey = null) {
     : CONFIG.assistant.sceneDensityReadout;
 }
 
+/** Restore original material colors/emissive values and clear the active highlight. */
 function restoreHighlight() {
   // Restore each shared material's baseline before discarding its highlight snapshot.
   highlightedMaterials.forEach((original, material) => {
@@ -761,6 +786,7 @@ function restoreHighlight() {
   highlightedTargetKey = null;
 }
 
+/** [DEMO: Highlight & Undo] Highlight a named shelter, bus, or sign mesh group. */
 function highlightTarget(targetKey) {
   const group = targetGroups[targetKey];
   const target = CONFIG.assistant.targets[targetKey];
@@ -799,6 +825,7 @@ function highlightTarget(targetKey) {
   highlightedTargetKey = targetKey;
 }
 
+/** Restore a saved view and scene configuration after undo. */
 function restoreActionState(state) {
   setCameraPose(state.cameraPosition, state.controlsTarget);
   modelRoot.position.fromArray(state.modelPosition);
@@ -817,6 +844,7 @@ function restoreActionState(state) {
   updateAssistantReply('Previous action restored.', highlightedTargetKey);
 }
 
+/** [DEMO: Highlight & Undo] Pop and restore the previous user-visible action state. */
 function undoLastAction() {
   const previousState = actionHistory.pop();
   if (!previousState) {
@@ -829,6 +857,7 @@ function undoLastAction() {
   setGestureStatus('Panel action', 'Panel Action');
 }
 
+/** [DEMO: Fist Reset - R] Restore the default camera/model pose and clear highlight. */
 function resetCamera({ recordHistory = true } = {}) {
   if (recordHistory) {
     recordActionState();
@@ -859,6 +888,7 @@ const handConnections = [
   [0, 17],
 ];
 
+/** Clear landmark strokes when tracking stops, errors, or loses usable video dimensions. */
 function clearHandOverlay() {
   handOverlayContext.clearRect(
     0,
@@ -868,6 +898,7 @@ function clearHandOverlay() {
   );
 }
 
+/** [DEMO: MediaPipe Preview] Draw the detected hand skeleton over the mirrored video. */
 function drawHandLandmarks(result) {
   const landmarks = result.landmarks[0];
   if (!landmarks || !videoEl.videoWidth || !videoEl.videoHeight) {
@@ -914,12 +945,14 @@ function drawHandLandmarks(result) {
   return true;
 }
 
+/** Present camera/tracker lifecycle status in the live preview panel. */
 function setTrackingStatus(message) {
   if (trackingStatusEl.textContent !== message) {
     trackingStatusEl.textContent = message;
   }
 }
 
+/** Present the current gesture and its compact indicator to the user. */
 function setGestureStatus(message, indicator = 'Idle') {
   const status = `Gesture: ${message}`;
   if (gestureStatusEl.textContent !== status) {
@@ -928,6 +961,7 @@ function setGestureStatus(message, indicator = 'Idle') {
   gestureIndicatorEl.textContent = indicator;
 }
 
+/** [DEMO: Accessibility Modes] Apply large-text scale and configurable high contrast. */
 function applyAccessibilitySettings() {
   const palette = CONFIG.accessibility.highContrastPalette;
   const style = document.documentElement.style;
@@ -959,6 +993,7 @@ function applyAccessibilitySettings() {
   );
 }
 
+/** Record undo state, highlight the requested mesh group, and refresh assistant feedback. */
 function runHighlightAction(targetKey) {
   const target = CONFIG.assistant.targets[targetKey];
   recordActionState();
@@ -969,6 +1004,7 @@ function runHighlightAction(targetKey) {
   setGestureStatus('Panel action', 'Panel Action');
 }
 
+/** [DEMO: Pinch Zoom] Convert pinch-frame movement into a distance-clamped camera zoom. */
 function applyZoomFromHand(frameGesture) {
   if (!frameGesture.hasHand || !frameGesture.isPinching || frameGesture.isFist) {
     return;
@@ -986,6 +1022,7 @@ function applyZoomFromHand(frameGesture) {
   controls.update();
 }
 
+/** Translate camera permission/device failures into actionable panel text. */
 function getCameraErrorMessage(errorName, message) {
   if (errorName === 'NotAllowedError' || errorName === 'PermissionDeniedError') {
     return 'Camera permission denied';
@@ -1002,10 +1039,12 @@ function getCameraErrorMessage(errorName, message) {
   return message || 'Hand tracking could not be initialized';
 }
 
+/** Log a tracking failure with its startup or inference phase for diagnosis. */
 function reportTrackingError(error, phase) {
   console.error(`[hand-tracking] ${phase} failed.`, error);
 }
 
+/** [DEMO: MediaPipe Worker] Start the camera and route each detected hand frame to gestures. */
 async function startHandTracking() {
   if (isTrackingStartup || handTrackerState.isRunning) {
     return;
@@ -1115,6 +1154,7 @@ async function startHandTracking() {
   }
 }
 
+/** [DEMO: Camera Off] Stop tracking, reset temporal gesture state, and restore fallbacks. */
 function stopHandTracking() {
   stopHandTracker(handTrackerState);
   clearHandOverlay();
@@ -1127,14 +1167,18 @@ function stopHandTracking() {
   setTrackingStatus('Camera is off — Mouse/Keyboard Active');
 }
 
-// 6. UI buttons & keyboard fallback
+// [DEMO: UI Actions & Keyboard Fallbacks] Wire panel buttons and documented shortcuts.
+/** Button click resets the view; the same action is available through the R shortcut. */
 resetBtn.addEventListener('click', resetCamera);
 resetBtn.textContent = `Reset View (${CONFIG.shortcuts.reset.toUpperCase()})`;
 
+/** [DEMO: Day/Evening Lighting - L] Panel equivalent of the L keyboard shortcut. */
 toggleLightingBtn.addEventListener('click', toggleLightingMode);
 
+/** [DEMO: Wireframe - W] Panel equivalent of the W keyboard shortcut. */
 toggleWireframeBtn.addEventListener('click', toggleWireframeMode);
 
+/** Start or stop webcam tracking while leaving mouse/keyboard controls available. */
 toggleTrackingBtn.addEventListener('click', () => {
   if (handTrackerState.isRunning) {
     stopHandTracking();
@@ -1143,8 +1187,10 @@ toggleTrackingBtn.addEventListener('click', () => {
   }
 });
 
+/** Explicitly release webcam tracks and stop the tracking worker. */
 stopCameraBtn.addEventListener('click', stopHandTracking);
 
+/** [DEMO: Grid - G] Synchronize grid visibility, button state, and optional undo history. */
 function setGridVisible(visible, options = {}) {
   if (options.record !== false) {
     recordActionState();
@@ -1159,6 +1205,7 @@ function setGridVisible(visible, options = {}) {
   }
 }
 
+/** Toggle the reference grid from its panel button. */
 toggleGridBtn.addEventListener('click', () => {
   setGridVisible(!gridHelper.visible);
 });
@@ -1172,15 +1219,19 @@ toggleTrackingBtn.setAttribute('aria-label', 'Start or stop hand tracking');
 stopCameraBtn.setAttribute('aria-label', 'Turn camera off');
 resetBtn.setAttribute('aria-label', 'Reset camera and scene view');
 
+/** [DEMO: Highlight & Undo] Panel action for the shelter group. */
 document.getElementById('highlight-shelter-btn').addEventListener('click', () => {
   runHighlightAction('shelter');
 });
+/** [DEMO: Highlight & Undo] Panel action for the bus group. */
 document.getElementById('highlight-bus-btn').addEventListener('click', () => {
   runHighlightAction('bus');
 });
+/** [DEMO: Highlight & Undo] Panel action for the BUS sign group. */
 document.getElementById('highlight-sign-btn').addEventListener('click', () => {
   runHighlightAction('sign');
 });
+/** Refresh assistant status for the current target, or the full scene if none is selected. */
 document.getElementById('check-status-btn').addEventListener('click', () => {
   const target = highlightedTargetKey
     ? CONFIG.assistant.targets[highlightedTargetKey]
@@ -1192,7 +1243,9 @@ document.getElementById('check-status-btn').addEventListener('click', () => {
   setStatus(message);
   setGestureStatus('Panel action', 'Panel Action');
 });
+/** [DEMO: Highlight & Undo] Restore the latest saved scene/view state. */
 document.getElementById('undo-action-btn').addEventListener('click', undoLastAction);
+/** [DEMO: Accessibility Modes] Toggle large text and high-contrast palette together. */
 toggleAccessibilityBtn.addEventListener('click', () => {
   const enabled = !(largeTextEnabled || highContrastEnabled);
   largeTextEnabled = enabled;
@@ -1203,6 +1256,7 @@ toggleAccessibilityBtn.addEventListener('click', () => {
 updateAssistantReply(CONFIG.assistant.defaultMessage);
 applyAccessibilitySettings();
 
+/** [DEMO: L/G/W/R Shortcuts] Keep keyboard controls as a fallback to gesture and UI input. */
 window.addEventListener('keydown', (e) => {
   // Avoid hijacking keys when typing inside an input
   const tag = document.activeElement?.tagName;
@@ -1239,7 +1293,8 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// 7. Resize handling
+// [DEMO: Responsive Viewport] Keep camera projection and renderer dimensions in sync.
+/** Resize the renderer and perspective camera to match the viewport host. */
 window.addEventListener('resize', () => {
   const width = hostEl.clientWidth;
   const height = Math.max(hostEl.clientHeight, 1);
@@ -1248,7 +1303,8 @@ window.addEventListener('resize', () => {
   renderer.setSize(width, height);
 });
 
-// 8. Render loop
+// [DEMO: Render Loop] Update controls and draw the active Three.js scene each frame.
+/** Request the next frame, update damped controls, and render the scene. */
 function animate() {
   requestAnimationFrame(animate);
   controls.update();

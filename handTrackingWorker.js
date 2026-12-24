@@ -1,5 +1,11 @@
+/**
+ * Responsibility: load MediaPipe Vision and detect hand landmarks off the UI thread.
+ * Entry point: the message listener handles initialize/detect requests from handTracker.js;
+ * results and explicit errors are posted back to handTracker.js.
+ */
 let handLandmarker = null;
 
+/** [DEMO: MediaPipe Worker] Initialize the model or process one transferred video frame. */
 self.addEventListener("message", async (event) => {
   const { type } = event.data;
 

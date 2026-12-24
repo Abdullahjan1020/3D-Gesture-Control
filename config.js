@@ -1,5 +1,10 @@
-// Central configuration for the viewer and gesture controls.
+/**
+ * Responsibility: central settings for the 3D viewer, scene, accessibility, and gestures.
+ * Entry point: CONFIG is imported by main.js and gestureInterpreter.js; hand-tracking
+ * settings are passed from main.js through handTracker.js to handTrackingWorker.js.
+ */
 export const CONFIG = {
+  // Procedural bus-stop dimensions and appearance; consumed by main.js scene builders.
   model: {
     // Set a local/relative path to replace the procedural bus-stop scene with a GLTF.
     gltfUrl: null,
@@ -164,6 +169,7 @@ export const CONFIG = {
   renderer: {
     maxPixelRatio: 2,
   },
+  // Lighting modes are applied to the scene and lamps by main.js.
   lighting: {
     defaultMode: "day",
     modes: {
@@ -207,6 +213,7 @@ export const CONFIG = {
       },
     },
   },
+  // Ground/grid presentation, hand landmark inference, gesture thresholds and response.
   floor: {
     size: 24,
     divisions: 24,

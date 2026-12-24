@@ -1,7 +1,13 @@
+/**
+ * Responsibility: translate MediaPipe hand landmarks into stable gesture state and motion.
+ * Exports: landmark helpers, gesture state/evaluation, and hand-driven model rotation.
+ * Connected files: main.js consumes the gesture output; config.js supplies thresholds and
+ * sensitivities; handTracker.js supplies the per-frame landmarks.
+ */
 import { CONFIG } from "./config.js";
 
 /**
- * Computes 2D Euclidean distance between two normalized hand landmarks.
+ * Measure 2D distance for pinch and curled-finger tests.
  */
 export function computeLandmarkDistance2D(landmarkA, landmarkB) {
   const dx = landmarkA.x - landmarkB.x;
@@ -10,7 +16,7 @@ export function computeLandmarkDistance2D(landmarkA, landmarkB) {
 }
 
 /**
- * Computes the average center point of the palm using wrist and MCP knuckles.
+ * Find the palm center used to track hand movement for scene orbit.
  */
 export function computeHandCenter(landmarks) {
   const anchorIndices = [0, 5, 9, 13, 17];
@@ -29,7 +35,7 @@ export function computeHandCenter(landmarks) {
 }
 
 /**
- * Creates a clean state object for tracking gesture values across frames.
+ * Initialize the temporal state required for smoothing and hold recognition.
  */
 export function createGestureState() {
   return {
@@ -46,7 +52,7 @@ export function createGestureState() {
 }
 
 /**
- * Detects a curled fist by comparing fingertips with the wrist-to-palm scale.
+ * Detect a fist relative to palm size; used by the [DEMO: Fist Reset - R] hold.
  */
 function isClosedFist(landmarks, gestureConfig, wasFist) {
   const wrist = landmarks[0];
@@ -67,7 +73,8 @@ function isClosedFist(landmarks, gestureConfig, wasFist) {
 }
 
 /**
- * Evaluates pinch state and hand movement delta for a single hand's 21 landmarks.
+ * [DEMO: Pinch Zoom & Hold Gate] Smooth movement and classify pinch/fist per video frame.
+ * The configured hold gate prevents a brief noisy pose from triggering a gesture.
  */
 export function evaluateHandMovement(
   landmarks,
@@ -175,7 +182,7 @@ export function evaluateHandMovement(
 }
 
 /**
- * Applies hand-movement rotation to the 3D model group when not pinching.
+ * [DEMO: Camera Orbit] Apply smoothed open-hand movement to model yaw and bounded pitch.
  */
 export function applyRotationFromHand(modelRoot, frameGesture, gestureConfig = CONFIG.gestures) {
   if (

@@ -1,5 +1,12 @@
+/**
+ * Responsibility: own webcam lifecycle, worker communication, and paced frame delivery.
+ * Exports: createHandTrackerState(), initHandTracker(), stopHandTracker().
+ * Connected files: main.js starts/stops tracking and receives results; handTrackingWorker.js
+ * runs MediaPipe inference; config.js supplies camera and model settings.
+ */
 import { CONFIG } from "./config.js";
 
+/** Create the lifecycle and callback state shared by the tracker and main.js. */
 export function createHandTrackerState() {
   return {
     isReady: false,
@@ -21,6 +28,7 @@ export function createHandTrackerState() {
   };
 }
 
+/** Request camera permission and wait until the video can provide frames. */
 async function startWebcamStream(videoElement, videoConfig) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     throw new Error("Webcam access is not available in this browser.");
@@ -64,6 +72,7 @@ async function startWebcamStream(videoElement, videoConfig) {
   }
 }
 
+/** Start the inference worker and route readiness, results, and errors to tracker state. */
 function createTrackingWorker(trackingConfig, trackerState) {
   const worker = new Worker(new URL("./handTrackingWorker.js", import.meta.url));
 
@@ -91,7 +100,9 @@ function createTrackingWorker(trackingConfig, trackerState) {
         trackerState.onResults?.(event.data);
       }
     };
+    // Worker messages carry readiness, inference results, or explicit pipeline errors.
     worker.addEventListener("message", handleMessage);
+    // Failures outside the message protocol still notify the UI and stop the worker.
     worker.addEventListener(
       "error",
       (event) => {
@@ -113,6 +124,7 @@ function createTrackingWorker(trackingConfig, trackerState) {
   return { worker, ready };
 }
 
+/** Stop worker/frame callbacks and invalidate any asynchronous work still in flight. */
 function stopTrackingWorker(trackerState) {
   trackerState.generation += 1;
   trackerState.isRunning = false;
@@ -134,6 +146,7 @@ function stopTrackingWorker(trackerState) {
   }
 }
 
+/** [DEMO: MediaPipe Worker] Transfer one video bitmap at a time at the configured rate. */
 function scheduleVideoFrame(trackerState, generation) {
   if (!trackerState.isRunning || trackerState.generation !== generation) {
     return;
@@ -185,6 +198,7 @@ function scheduleVideoFrame(trackerState, generation) {
   requestVideoFrame(trackerState, generation, handleFrame);
 }
 
+/** Continue scheduling while the same tracking session remains active. */
 function requestNextVideoFrame(trackerState, generation) {
   if (!trackerState.isRunning || trackerState.generation !== generation) {
     return;
@@ -192,6 +206,7 @@ function requestNextVideoFrame(trackerState, generation) {
   scheduleVideoFrame(trackerState, generation);
 }
 
+/** Use the browser's video-frame callback, with animation-frame fallback. */
 function requestVideoFrame(trackerState, generation, callback) {
   const video = trackerState.videoElement;
   if (typeof video.requestVideoFrameCallback === "function") {
@@ -201,6 +216,7 @@ function requestVideoFrame(trackerState, generation, callback) {
   }
 }
 
+/** [DEMO: Start Hand Tracking] Acquire camera, initialize MediaPipe, then stream results. */
 export async function initHandTracker(
   trackerState,
   videoElement,
@@ -263,6 +279,7 @@ export async function initHandTracker(
   }
 }
 
+/** [DEMO: Camera Off / Tracking Stop] Release worker, video callbacks, and camera tracks. */
 export function stopHandTracker(trackerState) {
   stopTrackingWorker(trackerState);
   if (trackerState.stream) {

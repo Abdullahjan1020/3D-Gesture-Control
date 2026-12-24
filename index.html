@@ -1,4 +1,10 @@
 <!DOCTYPE html>
+<!--
+  Responsibility: accessible page structure and controls for the 3D Terminal Viewer.
+  Main sections: viewer canvas/status, tracking preview, assistant actions, settings,
+  and control notes. Connected files: style.css styles this markup; main.js wires its
+  element IDs to Three.js, keyboard, assistant, and hand-tracking behavior.
+-->
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -16,6 +22,7 @@
 </head>
 <body>
   <div class="app-shell">
+    <!-- [DEMO: Scene Viewport & Status] Three.js mounts into canvas-host. -->
     <main class="viewer-pane" aria-label="3D Scene Viewport">
       <div id="canvas-host" class="canvas-host"></div>
       <div class="status-bar">
@@ -29,6 +36,7 @@
         <p class="subtitle">Phase 5 · Gesture-Controlled Viewer</p>
       </header>
 
+      <!-- [DEMO: MediaPipe Hand Tracking] Camera, landmark overlay, and tracking controls. -->
       <section class="tracking-panel" aria-label="Hand tracking preview">
         <div id="camera-preview" class="camera-preview">
           <video id="webcam-video" playsinline muted aria-label="Webcam preview"></video>
@@ -59,6 +67,7 @@
         </button>
       </section>
 
+      <!-- [DEMO: Highlight & Undo] Scene target actions and current assistant readout. -->
       <section class="assistant-panel" aria-label="Assistant Actions">
         <h2>Assistant Actions</h2>
         <div id="assistant-reply" class="assistant-reply" aria-live="polite" aria-atomic="true">
@@ -89,6 +98,7 @@
         </div>
       </section>
 
+      <!-- [DEMO: Grid, Wireframe & Accessibility] Clickable viewer settings. -->
       <section class="control-group" aria-label="Viewer settings">
         <button id="toggle-grid-btn" type="button" class="btn btn-secondary">
           Grid: On (G)
